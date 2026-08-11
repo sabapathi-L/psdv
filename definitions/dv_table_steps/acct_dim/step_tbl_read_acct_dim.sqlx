@@ -1,0 +1,36 @@
+const glb_env = require("includes/env_vars.js");
+const { source } = require("definitions/param/source/acct_dim_source.js");
+
+config {
+  type: "table",
+  schema: glb_env.datasets.staging,
+  name: "acct_dim_read",
+  description: "Read staging layer to extract raw records for acct_dim.",
+  tags: ["acct_dim", "dim", "dv_tables"]
+}
+
+WITH raw_acct_dim_data AS (
+    SELECT
+        account,
+        setid,
+        effdt,
+        eff_status,
+        account_type,
+        descr,
+        descrshort,
+        descrlong
+    FROM ${ref(source.table_name)}
+)
+
+SELECT
+    account,
+    setid,
+    effdt,
+    eff_status,
+    account_type,
+    descr,
+    descrshort,
+    descrlong
+FROM raw_acct_dim_data
+
+

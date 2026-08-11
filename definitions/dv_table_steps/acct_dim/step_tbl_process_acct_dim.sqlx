@@ -1,0 +1,76 @@
+config {
+  type: "table",
+  schema: "B5_PSDV_TARGET",
+  name: "acct_dim"
+}
+
+const { source } = require("definitions/param/source/acct_dim_source");
+const { fn_calculateHash, fn_calculateConcat } = require("includes/functions");
+
+SELECT
+  ${fn_calculateHash(source.dk)} AS acct_dk,
+  ${fn_calculateConcat(source.bk)} AS acct_bk,
+  CURRENT_TIMESTAMP() AS vld_fm_ts,
+  CAST("9999-12-31 00:00:00" AS DATETIME) AS vld_to_ts,
+  'Y' AS crn_ind,
+  CAST(EFFDT AS DATE) AS eff_fm_dt,
+  CAST(NULL AS DATE) AS eff_to_dt,
+  CAST(NULL AS STRING) AS dwm_load_info_sk,
+  CAST(NULL AS STRING) AS tenant_sk,
+  ${fn_calculateHash(source.bk_hash)} AS bk_hash,
+  MD5(
+    CONCAT(
+      COALESCE(CAST(account AS STRING), 'NULL_REPLACED'), '~',
+      COALESCE(CAST(account_type AS STRING), 'NULL_REPLACED'), '~',
+      COALESCE(CAST(eff_status AS STRING), 'NULL_REPLACED'), '~',
+      COALESCE(CAST(descr AS STRING), 'NULL_REPLACED')
+    )
+  ) AS hash_dif,
+  CAST(-2 AS STRING) AS acct_cl_cd_sk,
+  CAST(NULL AS STRING) AS acct_cl_cd,
+  CAST(NULL AS STRING) AS acct_cl_descr,
+  account AS acct_nm,
+  CONCAT('ASCENSION ACCOUNT','~',account) AS acct_num,
+  CAST(-2 AS STRING) AS type_cd_sk,
+  'NTRL_ACCT' AS type_cd,
+  'NATURAL ACCOUNT' AS type_cd_descr,
+  (SELECT src_cd_sk FROM `asc-ahnat-dataverse-sbx.dataverse.src_stm_dim` WHERE src_cd_bk = 'PSFTONE' LIMIT 1) AS src_cd_sk,
+  (SELECT src_cd FROM `asc-ahnat-dataverse-sbx.dataverse.src_stm_dim` WHERE src_cd_bk = 'PSFTONE' LIMIT 1) AS src_cd,
+  (SELECT src_cd_descr FROM `asc-ahnat-dataverse-sbx.dataverse.src_stm_dim` WHERE src_cd_bk = 'PSFTONE' LIMIT 1) AS src_cd_descr,
+  (SELECT src_stm_descr FROM `asc-ahnat-dataverse-sbx.dataverse.src_stm_dim` WHERE src_cd_bk = 'PSFTONE' LIMIT 1) AS src_descr,
+  'UTC' AS src_tmzon,
+  CAST(-2 AS STRING) AS acct_sts_type_cd_sk,
+  CAST(NULL AS STRING) AS acct_sts_type_cd,
+  CAST(NULL AS STRING) AS acct_sts_type_cd_descr,
+  CAST(-2 AS STRING) AS acct_type_cd_sk,
+  account_type AS acct_type_cd,
+  CASE account_type
+    WHEN 'A' THEN 'Asset'
+    WHEN 'E' THEN 'Expense'
+    WHEN 'L' THEN 'Liability'
+    WHEN 'Q' THEN 'Equity'
+    WHEN 'R' THEN 'Revenue'
+    WHEN '~NOVALUE~' THEN '~No Value~'
+    ELSE NULL
+  END AS acct_type_cd_descr,
+  MIN(EFFDT) OVER (PARTITION BY account) AS acct_opn_dt,
+  account AS src_acct_id,
+  CAST(NULL AS STRING) AS party_rl_dk,
+  CAST(NULL AS STRING) AS org_dk,
+  CAST(NULL AS STRING) AS actv_acct_ind,
+  CAST(NULL AS STRING) AS tax_id,
+  CAST(NULL AS STRING) AS autopay_ind,
+  CAST(NULL AS STRING) AS hold_bill_ind,
+  CAST(NULL AS STRING) AS collector_nm,
+  CAST(NULL AS STRING) AS crdt_analyst_nm,
+  CAST(NULL AS STRING) AS acct_hldr_nm,
+  CAST(NULL AS STRING) AS masked_bnk_acct_num,
+  CAST(NULL AS STRING) AS bnk_nm,
+  CAST(NULL AS STRING) AS bnk_br_nm,
+  account AS ntrl_acct_seg_cd,
+  'ASCENSION ACCOUNT' AS ntrl_acct_val_set_cd,
+  'US' AS lng_cd,
+  descr AS ntrl_acct_seg_val_descr,
+  CONCAT(account, '~', descrshort, '~', descrlong) AS ntrl_acct_seg_cd_descr
+FROM `${source.project_id}.${source.src_dataset}.${source.table_name}`
+WHERE 1 = 1
