@@ -1,67 +1,156 @@
-const glb_env = require("includes/env_vars.js");
-const { source } = require("definitions/param/source/acct_dim_source.js");
-const {
-  fn_calculateHash,
-  fn_calculateConcat,
-  fn_getHashKey,
-  fn_SCD2load,
-  gbl_getLabels,
-  dv_env_vars,
-  fn_factLoad
-} = require("includes/functions.js");
-
-config {
-  type: "table",
-  schema: glb_env.datasets.staging,
-  name: "step_tbl_process_acct_dim",
-  description: "Step 2: Core processing layer using JS functions for acct_dim.",
-  tags: ["acct_dim", "dim", "dv_tables"]
+js {
+    let {
+        fn_calculateHash,
+        fn_calculateConcat,
+        fn_auditStepStart,
+        fn_auditStepEnd
+    } = require("@dataverse/edlgcp-dataverse-core/fn_dv_process");
+    let {
+        source,
+        job,
+        exception
+    } = require('definitions/param/source/acct_dim');
+    let {
+        glb_max_vld_to_ts,
+        glb_vld_fm_ts
+    } = require("includes/dv_env_vars");
+    let {
+        batch
+    } = require("definitions/batch_definition/batch_dataplace_to_dataverse_erp_finance_peoplesoft_load");
 }
 
-WITH src_acct_dim AS (
-  SELECT
-      TRIM(CAST(account AS STRING)) AS account,
-      TRIM(CAST(setid AS STRING)) AS setid,
-      CAST(effdt AS DATETIME) AS effdt,
-      TRIM(CAST(eff_status AS STRING)) AS eff_status,
-      TRIM(CAST(account_type AS STRING)) AS account_type,
-      TRIM(CAST(descr AS STRING)) AS descr,
-      TRIM(CAST(descrshort AS STRING)) AS descrshort,
-      TRIM(CAST(descrlong AS STRING)) AS descrlong,
-      CURRENT_TIMESTAMP() AS current_ts
-  FROM ${ref(source.table_name)}
-),
-transformed_acct_dim AS (
-  SELECT
-      ${fn_calculateHash(source.dk)} AS acct_dim_dk,
-      ${fn_calculateConcat(source.bk)} AS acct_dim_bk,
-      ${fn_calculateHash(source.hashdiff)} AS hashdiff,
-      account,
-      setid,
-      effdt,
-      eff_status,
-      account_type,
-      descr,
-      descrshort,
-      descrlong,
-      current_ts AS load_ts
-  FROM src_acct_dim
-)
+config {
+    type: "table",
+    tags: ["job_dataverse_erp_finance_peoplesoft_acct_dim"],
+    dependencies: ["step_tbl_read_finance_psft_acct_dim"],
+    bigquery: {
+        labels: require("includes/dv_env_vars").glb_labels
+    }
+}
 
+WITH
+  step_read AS (
+  SELECT
+    ${fn_calculateHash(source.dk)} AS acct_dk,
+    ${fn_calculateConcat(source.bk)} AS acct_bk,
+    CURRENT_TIMESTAMP() AS vld_fm_ts,
+    CAST('9999-12-31 00:00:00' AS TIMESTAMP) AS vld_to_ts,
+    setid AS setid,
+    CAST(effdt AS DATE) AS effdt,
+    account_type AS account_type,
+    descrshort AS descrshort,
+    descrlong AS descrlong,
+    descr AS descr,
+    effdt AS eff_fm_dt,
+    account AS account,
+    account_type AS acct_type_cd,
+    CASE account_type
+      WHEN 'A' THEN 'Asset'
+      WHEN 'E' THEN 'Expense'
+      WHEN 'L' THEN 'Liability'
+      WHEN 'O' THEN CONCAT('Owner', CHR(39), 's Equity')
+      WHEN 'R' THEN 'Revenue'
+      WHEN 'NOVALUE' THEN 'No Value'
+      ELSE CAST(NULL AS STRING)
+  END
+    AS acct_type_cd_descr,
+    CASE
+      WHEN eff_status = 'I' THEN MIN(effdt) OVER (PARTITION BY account)
+      ELSE DATE '2099-12-31'
+  END
+    AS cls_dt,
+    MIN(effdt) OVER (PARTITION BY account) AS acct_opn_dt,
+    ${fn_calculateConcat(source.acct_num)} AS acct_num,
+    ${fn_calculateConcat(source.src_acct_id)} AS src_acct_id,
+    ${fn_calculateConcat(source.ntrl_acct_seg_cd_descr)} AS ntrl_acct_seg_cd_descr
+  FROM
+    ${ref("step_tbl_read_finance_psft_acct_dim")} ),
+  load_info AS (
+  SELECT
+    *
+  FROM
+    ${ref("cmn_lkp_load_info")}),
+  incoming_src AS (
+    
+  SELECT
+    sr.acct_dk AS acct_dk,
+    sr.acct_bk AS acct_bk,
+    sr.vld_fm_ts AS vld_fm_ts,
+    CASE
+      WHEN LEAD(eff_fm_dt) OVER (PARTITION BY account, setid ORDER BY eff_fm_dt) IS NOT NULL THEN vld_fm_ts
+      ELSE TIMESTAMP('${glb_max_vld_to_ts}')
+  END
+    AS vld_to_ts,
+    sr.eff_fm_dt AS eff_fm_dt,
+    CASE
+      WHEN LEAD(eff_fm_dt) OVER (PARTITION BY account, setid ORDER BY eff_fm_dt ) IS NULL THEN 'Y'
+      ELSE 'N'
+  END
+    AS crn_ind,
+    CASE
+      WHEN LEAD(eff_fm_dt) OVER (PARTITION BY account, setid ORDER BY eff_fm_dt) IS NOT NULL THEN LEAD(eff_fm_dt) OVER (PARTITION BY account, setid ORDER BY eff_fm_dt)
+      ELSE CAST('9999-12-31' AS DATE)
+  END
+    AS eff_to_dt,
+    ${fn_calculateHash(source.bk)} AS bk_hash,
+    ${fn_calculateHash(source.hash_dif)} AS hash_dif,
+    '-2' AS acct_cl_cd_sk,
+    CAST(NULL AS STRING) AS acct_cl_cd,
+    CAST(NULL AS STRING) AS acct_cl_descr,
+    sr.account AS acct_nm,
+    sr.acct_num AS acct_num,
+    '-2' AS type_cd_sk,
+    'NTRL_ACCT' AS type_cd,
+    'NATURAL ACCOUNT' AS type_cd_descr,
+    COALESCE(li.load_info_sk,'-1') AS dwm_load_info_sk,
+    COALESCE(li.tenant_sk,'-1') AS tenant_sk,
+    COALESCE(li.src_cd_sk,'-1') AS src_cd_sk,
+    COALESCE(li.src_cd,'NA') AS src_cd,
+    COALESCE(li.src_cd_descr,'NA') AS src_cd_descr,
+    COALESCE(li.src_stm_nm,'NA') AS src_descr,
+    'UTC' AS src_tmzon,
+    '-2' AS acct_sts_type_cd_sk,
+    CAST(NULL AS STRING) AS acct_sts_type_cd,
+    CAST(NULL AS STRING) AS acct_sts_type_cd_descr,
+    '-2' AS acct_type_cd_sk,
+    sr.acct_type_cd AS acct_type_cd,
+    sr.acct_type_cd_descr AS acct_type_cd_descr,
+    CAST(sr.cls_dt AS DATE) AS cls_dt,
+    CAST(sr.acct_opn_dt AS DATE) AS acct_opn_dt,
+    sr.src_acct_id AS src_acct_id,
+    CAST(NULL AS STRING) AS party_rl_dk,
+    CAST(NULL AS STRING) AS org_dk,
+    CAST(NULL AS STRING) AS actv_acct_ind,
+    CAST(NULL AS STRING) AS tax_id,
+    CAST(NULL AS STRING) AS autopay_ind,
+    CAST(NULL AS STRING) AS hold_bill_ind,
+    CAST(NULL AS STRING) AS collector_nm,
+    CAST(NULL AS STRING) AS crdt_analyst_nm,
+    CAST(NULL AS STRING) AS acct_hldr_nm,
+    CAST(NULL AS STRING) AS masked_bnk_acct_num,
+    CAST(NULL AS STRING) AS bnk_nm,
+    CAST(NULL AS STRING) AS bnk_br_nm,
+    sr.account AS ntrl_acct_seg_cd,
+    'ASCENSION ACCOUNT' AS ntrl_acct_val_set_cd,
+    'US' AS lng_cd,
+    sr.descr AS ntrl_acct_seg_val_descr,
+    sr.ntrl_acct_seg_cd_descr AS ntrl_acct_seg_cd_descr
+  FROM
+    step_read sr
+  JOIN
+    load_info li
+  ON
+    li.src_cd = '${source.source_code_list}')
 SELECT
-    acct_dim_dk,
-    acct_dim_bk,
-    hashdiff,
-    account,
-    setid,
-    effdt,
-    eff_status,
-    account_type,
-    descr,
-    descrshort,
-    descrlong,
-    load_ts
-FROM transformed_acct_dim
+  *
+FROM
+  incoming_src
 
 
+pre_operations {
+  ${fn_auditStepStart(batch, job, self(), false)}
+}
 
+post_operations {
+  ${fn_auditStepEnd(batch, job, self(), false)}
+}
