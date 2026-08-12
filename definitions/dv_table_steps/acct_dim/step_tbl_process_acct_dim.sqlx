@@ -13,7 +13,7 @@ js {
     let {
         glb_max_vld_to_ts,
         glb_vld_fm_ts
-    } = require("includes/dv_env_vars");
+    } = require("includes/env_vars");
     let {
         batch
     } = require("definitions/batch_definition/batch_dataplace_to_dataverse_erp_finance_peoplesoft_load");
