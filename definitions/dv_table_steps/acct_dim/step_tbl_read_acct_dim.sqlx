@@ -4,10 +4,11 @@ const { source } = require("definitions/param/source/acct_dim_source.js");
 config {
   type: "table",
   schema: glb_env.datasets.staging,
-  name: "acct_dim_read",
+  name: "step_tbl_read_acct_dim",
   description: "Read staging layer to extract raw records for acct_dim.",
   tags: ["acct_dim", "dim", "dv_tables"]
 }
+
 
 WITH raw_acct_dim_data AS (
     SELECT

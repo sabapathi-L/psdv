@@ -71,7 +71,7 @@ WITH
   FROM
     ${ref("cmn_lkp_load_info")}),
   incoming_src AS (
-    
+
   SELECT
     sr.acct_dk AS acct_dk,
     sr.acct_bk AS acct_bk,

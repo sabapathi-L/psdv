@@ -1,0 +1,29 @@
+js {
+    // ---- Import project-specific environment variables ----
+    // We import the whole file module as glb_env to match your parameter reference
+    const glb_env = require("includes/env_vars.js");
+
+    // ---- Import parameters for the job, source, and target tables ----
+    const { source } = require("definitions/param/source/acct_dim_source");
+    const { target } = require("definitions/param/target/acct_dim_target");
+    const { fn_SCD2load } = require("includes/functions.js");   
+}
+
+config {
+    type: "operations", 
+    name: "step_tbl_write_acct_dim",
+    dependencies: ["step_tbl_process_acct_dim"],
+    description: "Loads processed data into the final dim_patient table.",
+    tags: ["acct_dim","dim","dv_tables"]
+}
+
+${fn_SCD2load({
+  source_ref: ref("step_tbl_process_acct_dim"),
+  project_id: env_vars.projectConfig.projectName, 
+  tgt_dataset: env_vars.datasets.target,         
+  target_name: target.target_table,          
+  hash_column: target.hashdiff,
+  natural_key: target.bk[0],
+  target_params: target
+})}
+
