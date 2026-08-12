@@ -10,7 +10,6 @@ js {
 }
 
 
-
 config {
     type: "operations", 
     name: "step_tbl_write_acct_dim",

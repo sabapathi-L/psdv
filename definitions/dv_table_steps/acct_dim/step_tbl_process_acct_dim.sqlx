@@ -22,11 +22,17 @@ js {
 config {
     type: "table",
     tags: ["job_dataverse_erp_finance_peoplesoft_acct_dim"],
-    dependencies: ["step_tbl_read_finance_psft_acct_dim"],
+    dependencies: ["step_tbl_read_acct_dim"],
     bigquery: {
         labels: require("includes/dv_env_vars").glb_labels
     }
 }
+
+
+pre_operations {
+  ${fn_auditStepStart(batch, job, self(), false)}
+}
+
 
 WITH
   step_read AS (
@@ -144,12 +150,7 @@ WITH
 SELECT
   *
 FROM
-  incoming_src
-
-
-pre_operations {
-  ${fn_auditStepStart(batch, job, self(), false)}
-}
+  incoming_src;
 
 post_operations {
   ${fn_auditStepEnd(batch, job, self(), false)}

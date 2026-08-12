@@ -9,6 +9,10 @@ config {
   tags: ["acct_dim", "dim", "dv_tables"]
 }
 
+pre_operations {
+  ${fn_auditStepStart(batch, job, self(), true)}
+}
+
 
 WITH raw_acct_dim_data AS (
     SELECT
@@ -32,6 +36,9 @@ SELECT
     descr,
     descrshort,
     descrlong
-FROM raw_acct_dim_data
+FROM raw_acct_dim_data;
 
 
+post_operations {
+  ${fn_auditStepEnd(batch, job, self(), true)}
+}
